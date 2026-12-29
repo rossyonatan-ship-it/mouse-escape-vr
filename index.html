@@ -303,22 +303,27 @@
     glow.position.set(9, 1.1, 22.7);
     scene.add(glow);
 
+    const HOUSE_LIFT = 0.4;
+    const house = new THREE.Group();
+    scene.add(house);
+    for (const object of [...scene.children]) {
+      if (object !== house) house.add(object);
+    }
+    house.position.y = HOUSE_LIFT;
+
     // First-person mouse camera: a little above floor level.
     const player = new THREE.Group();
     player.position.set(-15, 0, 11.5);
     scene.add(player);
-    const cameraRig = new THREE.Group();
-    player.add(cameraRig);
     camera.position.set(0, 1.05, 0);
-    cameraRig.add(camera);
-    const VR_VIEW_DROP = 0.4;
+    player.add(camera);
     let yaw = Math.PI * 0.48;
     let pitch = 0;
     const keys = new Set();
     let started = false, ended = false, lastFrame = 0, caughtFor = 0;
     const vrVelocity = new THREE.Vector3();
     const previousHands = new Map();
-    const HAND_CONTACT_HEIGHT = 0.45;
+    const HAND_CONTACT_HEIGHT = HOUSE_LIFT + 0.45;
     const grips = [renderer.xr.getControllerGrip(0), renderer.xr.getControllerGrip(1)];
     for (const grip of grips) {
       const glove = new THREE.Group();
@@ -338,7 +343,7 @@
 
     // A visible, animated ginger cat, built from simple meshes.
     const cat = new THREE.Group();
-    scene.add(cat);
+    house.add(cat);
     const catBody = sphere(0, 0.65, 0, 0.82, 0.45, 0.45, mats.cat);
     cat.add(catBody);
     const catHead = sphere(0, 1.06, -0.38, 0.47, 0.43, 0.42, mats.cat);
@@ -441,7 +446,6 @@
 
     function movePlayer(dt, xrFrame) {
       if (renderer.xr.isPresenting && xrFrame) {
-        cameraRig.position.y = -VR_VIEW_DROP;
         camera.position.set(0, 0, 0);
         const referenceSpace = renderer.xr.getReferenceSpace();
         const inputSources = renderer.xr.getSession()?.inputSources ?? [];
@@ -475,7 +479,6 @@
         }
         vrVelocity.multiplyScalar(Math.exp(-1.7 * dt));
       } else {
-        cameraRig.position.y = 0;
         camera.position.set(0, 1.05, 0);
         camera.rotation.set(pitch, yaw, 0, "YXZ");
       }
