@@ -307,8 +307,11 @@
     const player = new THREE.Group();
     player.position.set(-15, 0, 11.5);
     scene.add(player);
+    const cameraRig = new THREE.Group();
+    player.add(cameraRig);
     camera.position.set(0, 1.05, 0);
-    player.add(camera);
+    cameraRig.add(camera);
+    const VR_VIEW_DROP = 0.4;
     let yaw = Math.PI * 0.48;
     let pitch = 0;
     const keys = new Set();
@@ -438,6 +441,7 @@
 
     function movePlayer(dt, xrFrame) {
       if (renderer.xr.isPresenting && xrFrame) {
+        cameraRig.position.y = -VR_VIEW_DROP;
         camera.position.set(0, 0, 0);
         const referenceSpace = renderer.xr.getReferenceSpace();
         const inputSources = renderer.xr.getSession()?.inputSources ?? [];
@@ -471,6 +475,7 @@
         }
         vrVelocity.multiplyScalar(Math.exp(-1.7 * dt));
       } else {
+        cameraRig.position.y = 0;
         camera.position.set(0, 1.05, 0);
         camera.rotation.set(pitch, yaw, 0, "YXZ");
       }
