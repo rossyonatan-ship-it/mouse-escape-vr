@@ -315,6 +315,7 @@
     let started = false, ended = false, lastFrame = 0, caughtFor = 0;
     const vrVelocity = new THREE.Vector3();
     const previousHands = new Map();
+    const HAND_CONTACT_HEIGHT = 0.45;
     const grips = [renderer.xr.getControllerGrip(0), renderer.xr.getControllerGrip(1)];
     for (const grip of grips) {
       const glove = new THREE.Group();
@@ -453,7 +454,7 @@
             const onWall = virtualHand.x < -17.75 || virtualHand.x > 17.75 ||
               virtualHand.z < -14.75 ||
               (virtualHand.z > 14.5 && (virtualHand.x < 2.0 || virtualHand.x > 14.0));
-            if (hand.y < 0.24 || previous.y < 0.24 || onWall) {
+            if (hand.y < HAND_CONTACT_HEIGHT || previous.y < HAND_CONTACT_HEIGHT || onWall) {
               vrVelocity.x -= delta.x * 2.0 / dt;
               vrVelocity.z -= delta.z * 2.0 / dt;
               if (delta.y < -0.035) vrVelocity.y += -delta.y * 1.7 / dt;
