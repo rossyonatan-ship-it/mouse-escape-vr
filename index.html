@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="he">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#17252d">
+  <title>העכבר והחתול — בריחה ב‑VR</title>
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}
+  </script>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, "Arial", sans-serif;
+      background: #17252d;
+      color: #fff8e9;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; overflow: hidden; background: #17252d; }
+    canvas { display: block; }
+    #hud {
+      position: fixed;
+      z-index: 2;
+      inset: 18px 20px auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      pointer-events: none;
+      text-shadow: 0 2px 8px #000b;
+    }
+    .badge {
+      padding: 10px 14px;
+      border: 1px solid #ffffff2d;
+      border-radius: 14px;
+      background: #10232bc9;
+      backdrop-filter: blur(8px);
+      font-size: 14px;
+    }
+    #status { color: #f7d98b; font-weight: 750; }
+    #help { max-width: 430px; color: #e6e1d5; line-height: 1.55; text-align: right; }
+    #cover {
+      position: fixed;
+      z-index: 4;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: linear-gradient(110deg, #102129d9, #182a2dc4);
+      backdrop-filter: blur(7px);
+      text-align: center;
+      transition: opacity .25s ease;
+    }
+    #cover.hidden { opacity: 0; pointer-events: none; }
+    .card { width: min(100%, 520px); }
+    .icon { font-size: 64px; filter: drop-shadow(0 7px 10px #0007); }
+    h1 { margin: 4px 0 8px; font-size: clamp(30px, 7vw, 52px); line-height: 1.08; }
+    #message { margin: 0 auto 20px; color: #d3dedc; line-height: 1.7; }
+    button {
+      padding: 13px 22px;
+      border: 0;
+      border-radius: 999px;
+      color: #2e2016;
+      background: #ffd166;
+      box-shadow: 0 5px 0 #bd843a;
+      font: inherit;
+      font-weight: 850;
+      cursor: pointer;
+    }
+    button:hover { filter: brightness(1.07); }
+    #vrButton {
+      position: fixed !important;
+      z-index: 3 !important;
+      inset: auto 20px 20px auto !important;
+      width: auto !important;
+      min-width: 145px;
+      height: 46px !important;
+      border: 1px solid #ffffff4a !important;
+      border-radius: 999px !important;
+      color: #fff !important;
+      background: #17252ddd !important;
+      font: 800 14px system-ui, sans-serif !important;
+      cursor: pointer;
+    }
+    #hint {
+      position: fixed;
+      z-index: 2;
+      inset: auto auto 24px 20px;
+      max-width: min(55vw, 440px);
+      color: #e6e1d5;
+      text-shadow: 0 2px 8px #000;
+      font-size: 13px;
+      line-height: 1.5;
+      pointer-events: none;
+    }
+    @media (max-width: 620px) {
+      #hud { inset: 10px; }
+      .badge { padding: 8px 10px; font-size: 12px; }
+      #help { max-width: 54vw; }
+      #hint { bottom: 76px; left: 12px; max-width: 90vw; }
+      #vrButton { right: 12px !important; bottom: 12px !important; }
+    }
+  </style>
+</head>
+<body>
+  <div id="hud">
+    <div class="badge" id="status">🐭 מצא/י את חור המילוט!</div>
+    <div class="badge" id="help">הבית גדול — החור הזעיר נמצא בפינה הרחוקה.</div>
+  </div>
+  <div id="hint">מחשב: WASD לתנועה, עכבר להסתכל. Quest: דחוף/י את הידיים ברצפה כדי לזוז ולקפוץ, והשתמש/י בראש כדי להסתכל.</div>
+  <div id="cover">
+    <div class="card">
+      <div class="icon">🐭 🐈</div>
+      <h1 id="title">העכבר והחתול</h1>
+      <p id="message">את/ה עכבר קטן בבית ענקי. החתול הג׳ינג׳י כבר בעקבותיך — רוץ/י אל חור המילוט שבקצה הסלון לפני שהוא יתפוס אותך!</p>
+      <button id="start">מתחילים לברוח</button>
+    </div>
+  </div>
+  <script type="module">
+    import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js";
+    import { VRButton } from "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/webxr/VRButton.js";
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9cb6b4);
+    scene.fog = new THREE.Fog(0x9cb6b4, 20, 54);
+    const camera = new THREE.PerspectiveCamera(76, innerWidth / innerHeight, 0.06, 110);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType("local-floor");
+    renderer.domElement.style.position = "fixed";
+    renderer.domElement.style.inset = "0";
+    renderer.domElement.style.zIndex = "0";
+    document.body.prepend(renderer.domElement);
+    const vrButton = VRButton.createButton(renderer);
+    vrButton.id = "vrButton";
+    document.body.appendChild(vrButton);
+
+    scene.add(new THREE.HemisphereLight(0xffefd7, 0x4c6970, 2.0));
+    const sunlight = new THREE.DirectionalLight(0xffe6bd, 2.8);
+    sunlight.position.set(-8, 15, 5);
+    sunlight.castShadow = true;
+    sunlight.shadow.mapSize.set(1024, 1024);
+    sunlight.shadow.camera.left = -20;
+    sunlight.shadow.camera.right = 20;
+    sunlight.shadow.camera.top = 20;
+    sunlight.shadow.camera.bottom = -20;
+    scene.add(sunlight);
+
+    const material = (color, roughness = 0.82) => new THREE.MeshStandardMaterial({ color, roughness });
+    const mats = {
+      wall: material(0xf1dfbd), trim: material(0x9a6948), floor: material(0xa86d43),
+      darkWood: material(0x5d392b), wood: material(0x8c5737), cream: material(0xe4cfa9),
+      green: material(0x54775a), red: material(0xa85039), gold: material(0xd4a347),
+      metal: material(0x514b43), cat: material(0xd7833f), catLight: material(0xf4c082),
+      pink: material(0xe89c9e), mouse: material(0x85828a), white: material(0xfff5e8),
+      black: material(0x252326), blue: material(0x587d8d), leaf: material(0x47724d)
+    };
+
+    function box(x, y, z, w, h, d, mat, cast = true) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = cast;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      return mesh;
+    }
+    function sphere(x, y, z, sx, sy, sz, mat) {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), mat);
+      mesh.position.set(x, y, z);
+      mesh.scale.set(sx, sy, sz);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      return mesh;
+    }
+    function cylinder(x, y, z, rt, rb, h, mat, sides = 12) {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, sides), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+      return mesh;
+    }
+
+    // A broad, connected floor plan keeps the mouse's escape route open.
+    const HOUSE_W = 36, HOUSE_D = 30, WALL_H = 5.3;
+    box(0, -0.22, 0, HOUSE_W, 0.44, HOUSE_D, mats.floor, false);
+    box(0, WALL_H / 2, -HOUSE_D / 2, HOUSE_W, WALL_H, 0.5, mats.wall);
+    box(-HOUSE_W / 2, WALL_H / 2, 0, 0.5, WALL_H, HOUSE_D, mats.wall);
+    box(HOUSE_W / 2, WALL_H / 2, 0, 0.5, WALL_H, HOUSE_D, mats.wall);
+    // The front wall leaves an open doorway to the garden.
+    box(-8, WALL_H / 2, HOUSE_D / 2, 20, WALL_H, 0.5, mats.wall);
+    box(16, WALL_H / 2, HOUSE_D / 2, 4, WALL_H, 0.5, mats.wall);
+    box(2, 4.7, HOUSE_D / 2, 8, 1.2, 0.5, mats.wall);
+
+    // Baseboards and overhead beams make the space read as a house.
+    for (const z of [-14.7, 14.7]) box(0, 0.19, z, 35, 0.38, 0.22, mats.trim);
+    for (const x of [-17.2, 17.2]) box(x, 0.19, 0, 0.22, 0.38, 29, mats.trim);
+    for (const x of [-12, -4, 4, 12]) box(x, 5.0, 0, 0.22, 0.32, 29, mats.darkWood);
+    for (const z of [-10, -2, 6, 14]) box(0, 5.0, z, 35, 0.32, 0.22, mats.darkWood);
+
+    // Tall windows bring daylight into the roomy living space.
+    for (const x of [-13, -5, 5, 13]) {
+      box(x, 2.75, -14.72, 3.2, 2.3, 0.08, mats.blue, false);
+      box(x, 2.75, -14.62, 0.1, 2.4, 0.12, mats.white, false);
+      box(x, 2.75, -14.61, 3.3, 0.1, 0.12, mats.white, false);
+    }
+
+    // Rug and living-room furniture.
+    box(-7, 0.015, 1, 11, 0.06, 8, mats.red, false);
+    box(-7, 0.055, 1, 10.6, 0.025, 7.6, mats.gold, false);
+    box(-7, 0.48, -2.5, 5.5, 0.82, 1.45, mats.green);
+    box(-7, 0.85, -3.1, 5.5, 0.78, 0.38, mats.green);
+    for (const x of [-9.2, -4.8]) for (const z of [-2.9, -2.1]) cylinder(x, 0.22, z, 0.11, 0.13, 0.44, mats.darkWood);
+    box(-7, 0.48, 4.1, 3.8, 0.6, 1.25, mats.wood);
+    for (const x of [-8.6, -5.4]) for (const z of [3.65, 4.55]) cylinder(x, 0.22, z, 0.09, 0.12, 0.42, mats.darkWood);
+    // TV stand and screen.
+    box(-15.4, 0.7, 1, 1.1, 1.2, 4.8, mats.darkWood);
+    box(-15.1, 1.8, 1, 0.14, 1.45, 4.0, mats.black);
+    box(-15.0, 1.8, 1, 0.05, 1.25, 3.8, mats.blue, false);
+
+    // Kitchen island and cabinets.
+    box(9, 0.72, -8, 5.4, 1.35, 2.0, mats.cream);
+    box(9, 1.45, -8, 5.7, 0.16, 2.2, mats.darkWood);
+    for (const z of [-13.9, -11.9]) {
+      box(14.5, 1.1, z, 4.2, 2.0, 0.8, mats.cream);
+      box(14.5, 2.13, z, 4.3, 0.12, 0.94, mats.darkWood);
+      for (const x of [13.5, 14.5, 15.5]) box(x, 1.0, z + 0.42, 0.08, 0.6, 0.08, mats.gold);
+    }
+    for (let i = 0; i < 3; i++) {
+      cylinder(7.5 + i * 1.35, 1.56, -8.0, 0.17, 0.17, 0.06, mats.white, 20);
+      cylinder(7.5 + i * 1.35, 1.61, -8.0, 0.08, 0.08, 0.04, mats.gold, 20);
+    }
+    // Dining table and chairs.
+    box(7, 1.15, 1.5, 5.4, 0.22, 3.1, mats.darkWood);
+    for (const x of [4.8, 9.2]) for (const z of [0.35, 2.65]) {
+      box(x, 0.55, z, 0.75, 0.14, 0.75, mats.wood);
+      box(x, 0.9, z + 0.31, 0.75, 0.8, 0.14, mats.wood);
+      for (const dx of [-0.25, 0.25]) for (const dz of [-0.25, 0.25])
+        box(x + dx, 0.26, z + dz, 0.09, 0.52, 0.09, mats.darkWood);
+    }
+    for (const x of [4.9, 9.1]) for (const z of [0.4, 2.6]) box(x, 0.55, z, 0.62, 0.14, 0.62, mats.wood);
+
+    // Bedroom nook with a large bed, pillows and side tables.
+    box(9, 0.12, 10.5, 11, 0.12, 6, mats.blue, false);
+    box(9, 0.52, 10.5, 6.4, 0.7, 4.2, mats.white);
+    box(9, 0.96, 8.55, 6.7, 0.45, 0.5, mats.darkWood);
+    for (const x of [7.6, 10.2]) box(x, 0.95, 9.15, 1.7, 0.18, 1.05, mats.cream);
+    for (const x of [5.1, 12.9]) {
+      box(x, 0.45, 9.4, 1.0, 0.9, 1.0, mats.darkWood);
+      box(x, 0.95, 9.4, 1.12, 0.12, 1.12, mats.wood);
+      cylinder(x, 1.18, 9.4, 0.16, 0.16, 0.35, mats.gold);
+    }
+
+    // House plants, pots, and leafy branches.
+    function plant(x, z, size = 1) {
+      cylinder(x, 0.5 * size, z, 0.42 * size, 0.3 * size, size, mats.red);
+      cylinder(x, 1.4 * size, z, 0.055 * size, 0.07 * size, 1.2 * size, mats.wood);
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3;
+        const leaf = sphere(x + Math.cos(a) * 0.37 * size, (1.6 + (i % 2) * 0.24) * size,
+          z + Math.sin(a) * 0.37 * size, 0.19 * size, 0.4 * size, 0.13 * size, mats.leaf);
+        leaf.rotation.z = Math.cos(a) * 0.55;
+        leaf.rotation.x = Math.sin(a) * 0.45;
+      }
+    }
+    plant(-15, -12, 1.25); plant(16, 4, 1.4); plant(-14, 10, 1.1);
+    // Pendant lamps.
+    for (const [x, z] of [[-7, 0], [8, -5], [8, 9]]) {
+      cylinder(x, 4.3, z, 0.045, 0.045, 1.4, mats.darkWood);
+      const light = new THREE.PointLight(0xffd697, 26, 12, 2);
+      light.position.set(x, 3.5, z);
+      scene.add(light);
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.52, 0.45, 16, 1, true), mats.gold);
+      shade.position.set(x, 3.75, z);
+      shade.rotation.x = Math.PI;
+      scene.add(shade);
+    }
+
+    // Garden outside the open front door, with a bright mouse-sized escape hole.
+    box(0, -0.38, 19.5, 36, 0.25, 10, material(0x56794b), false);
+    for (const [x, z] of [[-14, 17], [-8, 21], [10, 18], [15, 21], [5, 22]]) {
+      cylinder(x, 0.7, z, 0.45, 0.65, 1.4, mats.trim);
+      sphere(x, 1.65, z, 1.05, 1.25, 1.05, mats.leaf);
+    }
+    const hole = new THREE.Group();
+    const holeWall = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.0, 0.34), mats.darkWood);
+    holeWall.position.y = 0.5;
+    hole.add(holeWall);
+    const opening = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.7, 0.37), new THREE.MeshBasicMaterial({ color: 0x18202a }));
+    opening.position.set(0, 0.34, 0.01);
+    hole.add(opening);
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.11, 8, 24, Math.PI), mats.gold);
+    arch.position.set(0, 0.69, 0.2);
+    hole.add(arch);
+    hole.position.set(9, 0, 23.2);
+    scene.add(hole);
+    const glow = new THREE.PointLight(0xffd87b, 10, 5);
+    glow.position.set(9, 1.1, 22.7);
+    scene.add(glow);
+
+    // First-person mouse camera: a little above floor level.
+    const player = new THREE.Group();
+    player.position.set(-15, 0, 11.5);
+    scene.add(player);
+    camera.position.set(0, 1.05, 0);
+    player.add(camera);
+    let yaw = Math.PI * 0.48;
+    let pitch = 0;
+    const keys = new Set();
+    let started = false, ended = false, lastFrame = 0, caughtFor = 0;
+    const vrVelocity = new THREE.Vector3();
+    const previousHands = new Map();
+    const grips = [renderer.xr.getControllerGrip(0), renderer.xr.getControllerGrip(1)];
+    for (const grip of grips) {
+      const glove = new THREE.Group();
+      const palm = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), mats.cream);
+      palm.scale.set(1, 0.72, 1.2);
+      palm.castShadow = true;
+      glove.add(palm);
+      for (let i = 0; i < 3; i++) {
+        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.027, 0.11, 3, 6), mats.cream);
+        finger.position.set((i - 1) * 0.055, -0.02, -0.13);
+        finger.rotation.x = -0.3;
+        glove.add(finger);
+      }
+      grip.add(glove);
+      player.add(grip);
+    }
+
+    // A visible, animated ginger cat, built from simple meshes.
+    const cat = new THREE.Group();
+    scene.add(cat);
+    const catBody = sphere(0, 0.65, 0, 0.82, 0.45, 0.45, mats.cat);
+    cat.add(catBody);
+    const catHead = sphere(0, 1.06, -0.38, 0.47, 0.43, 0.42, mats.cat);
+    cat.add(catHead);
+    const muzzleL = sphere(-0.15, 0.92, -0.74, 0.19, 0.14, 0.14, mats.catLight);
+    const muzzleR = sphere(0.15, 0.92, -0.74, 0.19, 0.14, 0.14, mats.catLight);
+    cat.add(muzzleL, muzzleR);
+    const nose = sphere(0, 0.98, -0.88, 0.09, 0.07, 0.06, mats.pink);
+    cat.add(nose);
+    for (const x of [-0.28, 0.28]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.36, 4), mats.cat);
+      ear.position.set(x, 1.42, -0.38);
+      ear.rotation.z = x * 1.1;
+      cat.add(ear);
+      const inner = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.2, 4), mats.pink);
+      inner.position.set(x, 1.43, -0.48);
+      inner.rotation.z = x * 1.1;
+      cat.add(inner);
+      const eye = sphere(x * 0.62, 1.13, -0.77, 0.055, 0.075, 0.035, mats.black);
+      cat.add(eye);
+    }
+    for (const x of [-0.5, 0.5]) for (const z of [-0.2, 0.27]) {
+      const leg = cylinder(x, 0.27, z, 0.12, 0.14, 0.55, mats.cat);
+      cat.add(leg);
+      const paw = sphere(x, 0.06, z - 0.03, 0.18, 0.1, 0.2, mats.catLight);
+      cat.add(paw);
+    }
+    const tailCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.7, 0.35), new THREE.Vector3(0.02, 0.8, 0.86),
+      new THREE.Vector3(0.12, 1.25, 1.0), new THREE.Vector3(0.1, 1.47, 0.72)
+    ]);
+    const tail = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 16, 0.095, 8, false), mats.cat);
+    cat.add(tail);
+    cat.position.set(1, 0, -3);
+
+    const status = document.getElementById("status");
+    const cover = document.getElementById("cover");
+    const title = document.getElementById("title");
+    const message = document.getElementById("message");
+    const startButton = document.getElementById("start");
+    function showCover(heading, text, button) {
+      title.textContent = heading;
+      message.textContent = text;
+      startButton.textContent = button;
+      cover.classList.remove("hidden");
+    }
+    function begin() {
+      if (ended) {
+        player.position.set(-15, 0, 11.5);
+        cat.position.set(1, 0, -3);
+        ended = false;
+        caughtFor = 0;
+      }
+      vrVelocity.set(0, 0, 0);
+      previousHands.clear();
+      started = true;
+      lastFrame = performance.now();
+      cover.classList.add("hidden");
+    }
+    startButton.addEventListener("click", begin);
+
+    document.addEventListener("keydown", event => {
+      const key = event.key.toLowerCase();
+      keys.add(key);
+      if (["arrowup", "arrowdown", " "].includes(key)) event.preventDefault();
+      if (key === "enter" && !started) begin();
+      if (key === "escape" && started && !renderer.xr.isPresenting) {
+        started = false;
+        showCover("עוצרים לנשום?", "החתול מחכה… לחצ/י כדי להמשיך.", "ממשיכים");
+      }
+    });
+    document.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+    window.addEventListener("blur", () => keys.clear());
+    renderer.domElement.addEventListener("click", () => {
+      if (started && !renderer.xr.isPresenting && document.pointerLockElement !== renderer.domElement)
+        renderer.domElement.requestPointerLock?.();
+    });
+    document.addEventListener("mousemove", event => {
+      if (document.pointerLockElement === renderer.domElement) {
+        yaw -= event.movementX * 0.0024;
+        pitch = THREE.MathUtils.clamp(pitch - event.movementY * 0.0021, -1.1, 1.1);
+      }
+    });
+
+    function movementInput() {
+      let forward = (keys.has("w") || keys.has("arrowup") ? 1 : 0) - (keys.has("s") || keys.has("arrowdown") ? 1 : 0);
+      let strafe = (keys.has("d") ? 1 : 0) - (keys.has("a") ? 1 : 0);
+      const length = Math.hypot(strafe, forward);
+      return length > 1 ? [strafe / length, forward / length] : [strafe, forward];
+    }
+
+    function keepPlayerInsideHouse() {
+      player.position.x = THREE.MathUtils.clamp(player.position.x, -16.9, 16.9);
+      player.position.z = THREE.MathUtils.clamp(player.position.z, -13.8, 24.5);
+      if (player.position.z > 14.2 && (player.position.x < 2.2 || player.position.x > 13.8)) {
+        player.position.z = 14.2;
+        vrVelocity.z = 0;
+      }
+    }
+
+    function movePlayer(dt, xrFrame) {
+      if (renderer.xr.isPresenting && xrFrame) {
+        camera.position.set(0, 0, 0);
+        const referenceSpace = renderer.xr.getReferenceSpace();
+        const inputSources = renderer.xr.getSession()?.inputSources ?? [];
+        for (const source of inputSources) {
+          if (!source.gripSpace || !referenceSpace) continue;
+          const pose = xrFrame.getPose(source.gripSpace, referenceSpace);
+          if (!pose) continue;
+          const hand = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().fromArray(pose.transform.matrix));
+          const key = source.handedness || String(inputSources.indexOf(source));
+          const previous = previousHands.get(key);
+          if (previous) {
+            const delta = hand.clone().sub(previous);
+            const virtualHand = hand.clone().add(player.position);
+            const onWall = virtualHand.x < -17.75 || virtualHand.x > 17.75 ||
+              virtualHand.z < -14.75 ||
+              (virtualHand.z > 14.5 && (virtualHand.x < 2.0 || virtualHand.x > 14.0));
+            if (hand.y < 0.24 || previous.y < 0.24 || onWall) {
+              vrVelocity.x -= delta.x * 2.0 / dt;
+              vrVelocity.z -= delta.z * 2.0 / dt;
+              if (delta.y < -0.035) vrVelocity.y += -delta.y * 1.7 / dt;
+            }
+          }
+          previousHands.set(key, hand);
+        }
+        vrVelocity.y -= 9.8 * dt;
+        player.position.addScaledVector(vrVelocity, dt);
+        keepPlayerInsideHouse();
+        if (player.position.y <= 0) {
+          player.position.y = 0;
+          vrVelocity.y = Math.max(0, vrVelocity.y);
+        }
+        vrVelocity.multiplyScalar(Math.exp(-1.7 * dt));
+      } else {
+        camera.position.set(0, 1.05, 0);
+        camera.rotation.set(pitch, yaw, 0, "YXZ");
+      }
+      if (renderer.xr.isPresenting) return;
+      const [strafe, forward] = movementInput();
+      const speed = 5.1;
+      const dx = (Math.sin(yaw) * forward + Math.cos(yaw) * strafe) * speed * dt;
+      const dz = (-Math.cos(yaw) * forward + Math.sin(yaw) * strafe) * speed * dt;
+      player.position.x += dx;
+      player.position.z += dz;
+      keepPlayerInsideHouse();
+    }
+
+    function updateCat(dt, elapsed) {
+      const toPlayer = new THREE.Vector3(player.position.x - cat.position.x, 0, player.position.z - cat.position.z);
+      const distance = toPlayer.length();
+      if (distance > 0.001) {
+        const speed = 1.55 + Math.min(elapsed * 0.018, 1.15);
+        if (distance > 1.35) {
+          cat.position.addScaledVector(toPlayer.normalize(), speed * dt);
+          cat.rotation.y = Math.atan2(-toPlayer.x, -toPlayer.z);
+        }
+      }
+      cat.position.y = Math.abs(Math.sin(elapsed * 8)) * 0.045;
+      catBody.position.y = 0.65 + Math.abs(Math.sin(elapsed * 8)) * 0.06;
+      catHead.rotation.x = Math.sin(elapsed * 3) * 0.04;
+      const caught = Math.hypot(player.position.x - cat.position.x, player.position.z - cat.position.z) < 1.18;
+      caughtFor = caught ? caughtFor + dt : 0;
+      if (caughtFor > 0.42) finish(false);
+    }
+
+    function finish(escaped) {
+      if (ended) return;
+      ended = true;
+      started = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+      if (escaped) {
+        status.textContent = "🎉 הצלחת לברוח!";
+        showCover("העכבר ניצח!", "הגעת לחור המילוט בזמן. החתול נשאר לבד בסלון!", "משחקים שוב");
+      } else {
+        status.textContent = "🐈 החתול תפס אותך!";
+        showCover("אופס, נתפסת!", "החתול הג׳ינג׳י היה מהיר מדי. נסה/י מסלול אחר אל חור המילוט.", "מנסים שוב");
+      }
+    }
+
+    const clock = new THREE.Clock();
+    renderer.setAnimationLoop((time, xrFrame) => {
+      const dt = Math.min(clock.getDelta(), 0.04);
+      const elapsed = clock.elapsedTime;
+      if (started && !ended) {
+        movePlayer(dt, xrFrame);
+        updateCat(dt, elapsed);
+        if (Math.hypot(player.position.x - 9, player.position.z - 23.2) < 1.45)
+          finish(true);
+        const distance = Math.hypot(player.position.x - cat.position.x, player.position.z - cat.position.z);
+        status.textContent = distance < 3.2 ? "⚠️ החתול ממש מאחוריך!" : "🐭 מצא/י את חור המילוט!";
+      }
+      renderer.render(scene, camera);
+    });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+    });
+  </script>
+</body>
+</html>
